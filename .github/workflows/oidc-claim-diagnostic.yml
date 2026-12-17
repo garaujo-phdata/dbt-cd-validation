@@ -1,0 +1,35 @@
+# TEMPORARY (TASK-009 CP-I4). Added by PR, run once per Environment, then removed by PR.
+# Prints allow-listed OIDC claims. Never contacts Snowflake. Never prints the token.
+name: OIDC claim diagnostic (temporary)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose claims to print
+        type: choice
+        options: [dbt-demo, dbt-demo-cleanup]
+
+permissions:
+  contents: none
+  id-token: write
+
+jobs:
+  claims:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Print allow-listed claims
+        env:
+          AUD: snowflakecomputing.com   # the default audience snowflake-actions requests
+        run: |
+          set -euo pipefail
+          resp=$(curl -sS --fail --max-time 30 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUD")
+          jwt=$(jq -r .value <<<"$resp")
+          echo "::add-mask::$jwt"
+          b64=$(cut -d. -f2 <<<"$jwt" | tr '_-' '/+')
+          while [ $(( ${#b64} % 4 )) -ne 0 ]; do b64="${b64}="; done
+          base64 -d <<<"$b64" | jq '{iss, aud, sub}'
